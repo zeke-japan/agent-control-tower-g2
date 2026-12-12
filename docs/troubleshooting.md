@@ -115,4 +115,4 @@ Run `npx agent-control-tower-g2 pair` on the Mac and enter the code in the app o
 
 Open an issue at <https://github.com/zeke-japan/agent-control-tower-g2/issues> with the output of `doctor`. Doctor prints no tokens or file contents. Check the output before you post it anyway.
 
-Other questions: zeke.labs.contact@gmail.com. Security problems: please report privately, see [SECURITY.md](../SECURITY.md).
+Other questions: zeke.labs.contact@gmail.com. Security problems: please report privately, see [SECURITY.md](https://github.com/zeke-japan/agent-control-tower-g2/blob/main/SECURITY.md).
