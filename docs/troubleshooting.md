@@ -41,10 +41,11 @@ This is the intended behavior when:
 
 If even the sample file never appears on the glasses:
 
-1. Start a **new** Kiro chat session. Kiro loads Hooks when a session starts.
-2. Run `doctor`. If it says `The Hook has never run`, Kiro has not loaded the Hook. Check that `~/.kiro/hooks/agent-control-tower.json` exists, then start a new session.
-3. If doctor says `Kill switch is ON`, run `rm ~/.config/agent-control-tower/disabled`.
-4. Ask Kiro exactly: `Read ~/agent-control-tower-sandbox/hello.txt`. If you or your Kiro settings already allow that read, Kiro does not ask for permission and the Hook does not run.
+1. Check that Kiro is not in **Restricted Mode**. Kiro does not run any Hook in an untrusted workspace. Open a project folder (not your home folder) and trust it, then quit Kiro completely (**Command+Q**) and start it again: a trust change takes effect only after a restart.
+2. Start a **new** Kiro chat session. Kiro loads Hooks when a session starts.
+3. Run `doctor`. If it says `The Hook has never run`, Kiro has not run the Hook. Check steps 1 and 2 and that `~/.kiro/hooks/agent-control-tower.json` exists.
+4. If doctor says `Kill switch is ON`, run `rm ~/.config/agent-control-tower/disabled`.
+5. Ask Kiro exactly: `Read ~/agent-control-tower-sandbox/hello.txt`. If you or your Kiro settings already allow that read, Kiro does not ask for permission and the Hook does not run.
 
 ## My policy.json has no effect
 
@@ -85,9 +86,9 @@ The phone screen of the app shows the same request with Allow, Deny and Use PC b
 - Turn on notifications in the Even Realities app: **Settings → General → Notifications → Glasses**: turn on **Glasses notifications**, then **Sources → Plugins → Agent Control Tower**, and **Display → Notification pop-ups**. If you chose **Not now** when the app first asked, turn it on here.
 - **Close Agent Control Tower on the glasses.** The Even Realities app does not show notifications while the app is open on the glasses; it shows them after you close it. Your pairing is kept.
 - Notifications appear only for an app installed from Even Hub, not for a QR preview.
-- Add the Agent Control Tower Widget to the glasses Dashboard.
+- Add the Agent Control Tower Widget to the glasses Dashboard (see the [install guide](install-guide.md#5-widget-and-notifications)). `doctor` saying `Widget bound` means the Even Realities app connects to the Widget data; it does not tell whether the Widget is on the Dashboard. Check the glasses.
 - The Even Realities app fetches the Widget and notifications on its own schedule (about once a minute), so they can arrive a minute or more after the event.
-- The Widget shows `Not connected` after you disconnect the phone or uninstall. Pair again with `npx agent-control-tower-g2 pair`.
+- The Widget shows `Not connected` after you disconnect the phone or uninstall, and no notifications arrive on that phone. To connect the phone again with the same account, run `npx agent-control-tower-g2 pair` (or `setup`) and enter the new code on the phone.
 - Notifications say only "Kiro: Approval needed", "Kiro: Turn ended" or "ACT: Test notification". "Approval needed" is withdrawn when the same Kiro session asks again or ends its turn, and after 10 minutes; "Turn ended" is kept only for the latest turn and expires after 5 minutes; when it reaches the glasses depends on the Even Realities app (it checks for notifications about once a minute) and on the phone and glasses connection. ACT cannot see what you choose in Kiro's own prompt on the PC. Known limitation: after you answer an approval on the PC, the "Kiro: Approval needed" notification can still arrive until that Kiro session asks again or ends its turn, for at most 10 minutes. They never contain paths or commands.
 
 ## Known limitations

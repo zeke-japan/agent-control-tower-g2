@@ -40,7 +40,7 @@ You need: an Even G2 with the Even Realities app 2.5.0 or newer, a Mac with Kiro
    - shows a pairing code and asks you to enter it on your phone;
    - sends a test request to your glasses and asks you to choose Allow (nothing runs);
    - sends a test notification and asks you to add the Widget and turn on notifications. Notifications are shown while the glasses app is closed, so close it to see the test notification (your pairing is kept).
-4. Start a new Kiro chat session, then ask Kiro to read `~/agent-control-tower-sandbox/hello.txt` and tap Allow, then Confirm Allow.
+4. Open a project folder in Kiro and trust it (Kiro runs Hooks only outside **Restricted Mode**; after trusting, quit Kiro with Command+Q and start it again). Start a new Kiro chat session, then ask Kiro to read `~/agent-control-tower-sandbox/hello.txt` and tap Allow, then Confirm Allow.
 
 Pairing is needed once. You never start anything again: the Hook runs only when Kiro would show a permission prompt.
 

@@ -19,7 +19,7 @@ Agent Control Tower is free. It consists of an Even Hub app for Even G2 glasses 
 
 | Data | Where it comes from | Why | How long it is kept |
 |---|---|---|---|
-| Anonymous account ID and a random PC name (for example `blue-otter`) | Created by the relay at setup | To connect your PC and your phone, and to let you check that both show the same name | Until you uninstall. An account that is never paired is deleted after 24 hours |
+| Anonymous account ID and a random PC name (for example `blue-otter`) | Created by the relay at setup | To connect your PC and your phone, and to let you check that both show the same name | Until you uninstall. An account that is never paired stops working after 24 hours and is then deleted (see below) |
 | Access tokens for the PC, the phone app and the Widget | Created by the relay | Authentication. Only SHA-256 hashes are stored | PC: until you uninstall. Phone and Widget: 90 days, renewed while in use; ended by Disconnect or uninstall |
 | Pairing code | Created by the relay | One-time pairing (stored as a hash) | Until used, at most 10 minutes |
 | Approval request: a short display text (for example `~/agent-control-tower-sandbox/hello.txt`, at most 100 characters), the request kind (read, write, shell, ...), short reason codes, a hash that identifies the request, a keyed tag that groups requests of one Kiro session, times and your decision (Allow, Deny or Use PC) | Your PC (Hook) and the app (glasses or phone screen) | To show the request on your glasses or phone and return your decision to the PC | The request lives 120 seconds; the record is deleted 10 minutes after it expires |
@@ -33,7 +33,7 @@ Agent Control Tower is free. It consists of an Even Hub app for Even G2 glasses 
 
 Display texts are checked on the PC and again on the relay. Paths and commands that look like secrets or point to protected locations (for example `.ssh`, `.aws`, `.git`, `.kiro`) are not sent as text; only a generic notice is sent.
 
-Expired records stop being used immediately. The database removes them through its time-to-live mechanism, which can take up to a few days after expiry.
+Expired records stop being used immediately. The database then removes them through its time-to-live mechanism, which runs in the background, usually within a few days after expiry. Retention periods in the table are the time a record can be used, not the exact moment of physical deletion.
 
 ## What is stored on your devices
 

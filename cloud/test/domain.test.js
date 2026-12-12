@@ -621,3 +621,177 @@ test('compatibility: notification items written by the 0.2.0 relay (title, sent,
   }
   assert.ok(!ids.includes('turn-legacy00002'));
 });
+
+// ---- BUG-03 / BUG-04: pairing state after Disconnect, recipient bindings ----
+const rcptGet = (e, r) => e.store.get(`RCPT#${T.sha256(r)}`, 'RCPT');
+const notifyFor = async (e, r) => (await e.d.notify({ body: { receivedIds: [] }, recipient: r })).body.notification;
+async function pairAgain(e, a, ip = '9.9.9.9') {
+  const code = (await e.d.pcPairingCode({ token: a.pc })).body.pairing_code;
+  const p = (await e.d.pair({ ip, body: { code } })).body;
+  return { ...a, g2: p.g2_token, wk: p.widget_key };
+}
+test('BUG-03: after Disconnect the PC sees no phone and no Widget; pair keeps the account and pairs again', async () => {
+  const e = env();
+  const a = await paired(e);
+  await e.d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' });
+  let st = (await e.d.pcStatus({ token: a.pc })).body;
+  assert.equal(st.paired, true);
+  assert.equal(st.widget_bound, true);
+  await e.d.disconnect({ token: a.g2 });
+  st = (await e.d.pcStatus({ token: a.pc })).body;
+  assert.equal(st.paired, false, 'no paired phone left');
+  assert.equal(st.widget_bound, false);
+  assert.equal(st.label, a.label, 'same account');
+  const b = await pairAgain(e, a);
+  assert.equal((await e.d.pcStatus({ token: a.pc })).body.paired, true);
+  assert.equal((await e.d.pcStatus({ token: a.pc })).body.widget_bound, false, 'until the Widget loads again');
+  await e.d.widget({ body: { key: b.wk }, recipient: 'rcptPHONE001' });
+  assert.equal((await e.d.pcStatus({ token: a.pc })).body.widget_bound, true);
+  await e.d.testNotification({ token: a.pc });
+  assert.ok(await notifyFor(e, 'rcptPHONE001'), 'notifications again after re-pairing');
+});
+test('BUG-03: an expired phone token counts as unpaired before the DynamoDB TTL removes it; expired bindings deliver nothing', async () => {
+  const e = env();
+  const a = await paired(e);
+  await e.d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' });
+  await e.d.testNotification({ token: a.pc });
+  e.clock.t += 91 * 24 * 3600 * 1000; // unused for 91 days; MemoryStore never deletes by TTL
+  assert.ok(await e.store.get(`TOK#${T.sha256(a.g2)}`, 'TOK'), 'item still stored');
+  const st = (await e.d.pcStatus({ token: a.pc })).body;
+  assert.equal(st.paired, false);
+  assert.equal(st.widget_bound, false);
+  assert.equal(await notifyFor(e, 'rcptPHONE001'), null);
+  // a binding past its own TTL delivers nothing even while the phone token is live
+  const f = env();
+  const c = await paired(f);
+  await f.d.widget({ body: { key: c.wk }, recipient: 'rcptPHONE002' });
+  await f.store.update(`RCPT#${T.sha256('rcptPHONE002')}`, 'RCPT', { set: { ttl: Math.floor(f.clock.t / 1000) - 1 } });
+  await f.d.testNotification({ token: c.pc });
+  assert.equal(await notifyFor(f, 'rcptPHONE002'), null);
+});
+test('BUG-04: Disconnect removes only this phone\'s bindings; the other phone keeps auth, approvals, Widget and notifications', async () => {
+  const e = env();
+  const a = await paired(e);
+  const p2 = await pairAgain(e, a); // second phone on the same account
+  await e.d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' });
+  await e.d.widget({ body: { key: p2.wk }, recipient: 'rcptPHONE002' });
+  await e.d.disconnect({ token: a.g2 });
+  assert.equal(await rcptGet(e, 'rcptPHONE001'), null, 'phone 1 binding deleted (global)');
+  assert.equal(await e.store.get(`ACC#${a.account}`, `RCPT#${T.sha256('rcptPHONE001')}`), null, 'and account side');
+  assert.equal((await rcptGet(e, 'rcptPHONE002')).device !== undefined, true);
+  const st = (await e.d.pcStatus({ token: a.pc })).body;
+  assert.equal(st.paired, true);
+  assert.equal(st.widget_bound, true);
+  await e.d.testNotification({ token: a.pc });
+  assert.equal(await notifyFor(e, 'rcptPHONE001'), null, 'disconnected phone gets nothing');
+  assert.ok(await notifyFor(e, 'rcptPHONE002'), 'other phone still notified');
+  assert.equal((await e.d.widget({ body: { key: p2.wk }, recipient: 'rcptPHONE002' })).body.summary, 'All clear');
+  assert.equal((await e.d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' })).body.summary, 'Not connected');
+  assert.equal(await rcptGet(e, 'rcptPHONE001'), null, 'a revoked key cannot bind again');
+  const r = await register(e, a);
+  await rejects(e.d.decide({ token: a.g2, id: r.id, body: { fp: r.fp.slice(0, 8), decision: 'deny' } }), 401);
+  await e.d.decide({ token: p2.g2, id: r.id, body: { fp: r.fp.slice(0, 8), decision: 'deny' } });
+  assert.equal((await e.d.poll({ token: a.pc, id: r.id, body: { fp: r.fp } })).body.decision, 'deny', 'other phone still decides');
+});
+test('BUG-04: bindings written before the fix (no device): no delivery once no phone is paired; removed by the last Disconnect', async () => {
+  // Leftover of a phone disconnected under the old relay (eager-puffin, snowy-zebra): tokens gone, binding kept.
+  const e = env();
+  const a = await paired(e);
+  const legacy = async (acct, r) => {
+    const rh = T.sha256(r);
+    await e.store.put({ pk: `RCPT#${rh}`, sk: 'RCPT', account: acct, ttl: Math.floor(e.clock.t / 1000) + 90 * 86400 });
+    await e.store.put({ pk: `ACC#${acct}`, sk: `RCPT#${rh}`, created: e.clock.t, ttl: Math.floor(e.clock.t / 1000) + 90 * 86400 });
+  };
+  await legacy(a.account, 'rcptLEGACY01');
+  await e.d.testNotification({ token: a.pc });
+  assert.ok(await notifyFor(e, 'rcptLEGACY01'), 'delivers while the account has a paired phone');
+  await e.d.disconnect({ token: a.g2 });
+  assert.equal(await rcptGet(e, 'rcptLEGACY01'), null, 'last Disconnect removes legacy bindings');
+  // old-relay leftover: phone tokens already revoked, binding still stored → nothing delivered, PC sees unpaired
+  const b = await paired(e, { ip: '2.2.2.2' });
+  await legacy(b.account, 'rcptLEGACY02');
+  for (const d of await e.store.query(`ACC#${b.account}`, 'DEV#')) {
+    if (d.scope !== 'pc') await e.store.del(`TOK#${d.token_hash}`, 'TOK'), await e.store.del(d.pk, d.sk);
+  }
+  await e.d.testNotification({ token: b.pc });
+  assert.equal(await notifyFor(e, 'rcptLEGACY02'), null);
+  assert.deepEqual([(await e.d.pcStatus({ token: b.pc })).body.paired, (await e.d.pcStatus({ token: b.pc })).body.widget_bound], [false, false]);
+  // re-pairing the same phone and loading the Widget re-writes the binding with the new device
+  const b2 = await pairAgain(e, b);
+  await e.d.widget({ body: { key: b2.wk }, recipient: 'rcptLEGACY02' });
+  assert.ok((await rcptGet(e, 'rcptLEGACY02')).device);
+  assert.ok(await notifyFor(e, 'rcptLEGACY02'));
+});
+test('BUG-04 races: a Widget load in flight cannot restore a binding revoked by Disconnect; a late Disconnect keeps the re-paired binding', async () => {
+  class HookStore extends MemoryStore {
+    async transact(ops) {
+      if (this.before) {
+        const f = this.before;
+        this.before = null;
+        await f();
+      }
+      return super.transact(ops);
+    }
+  }
+  const clock = { t: 1_800_000_000_000 };
+  const store = new HookStore();
+  const d = createDomain({ store, now: () => clock.t });
+  const e = { clock, store, d };
+  const a = await paired(e);
+  // 1) Widget authenticated, then Disconnect runs, then the Widget tries to write the binding
+  store.before = () => d.disconnect({ token: a.g2 });
+  assert.equal((await d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' })).body.summary, 'Not connected');
+  assert.equal(await rcptGet(e, 'rcptPHONE001'), null);
+  assert.equal(await e.store.get(`ACC#${a.account}`, `RCPT#${T.sha256('rcptPHONE001')}`), null);
+  // 2) Widget binding committed first, Disconnect after → removed
+  const b = await pairAgain(e, a);
+  await d.widget({ body: { key: b.wk }, recipient: 'rcptPHONE001' });
+  // 3) same phone re-pairs (new device) and binds before the old device's Disconnect is processed → kept
+  const c = await pairAgain(e, a, '8.8.8.8');
+  await d.widget({ body: { key: c.wk }, recipient: 'rcptPHONE001' });
+  await d.disconnect({ token: b.g2 });
+  assert.equal((await rcptGet(e, 'rcptPHONE001')).device, (await e.store.get(`TOK#${T.sha256(c.wk)}`, 'TOK')).device);
+  await d.testNotification({ token: a.pc });
+  assert.ok(await notifyFor(e, 'rcptPHONE001'));
+  // 4) notify and Disconnect: notify never writes bindings
+  await d.disconnect({ token: c.g2 });
+  await notifyFor(e, 'rcptPHONE001');
+  assert.equal(await rcptGet(e, 'rcptPHONE001'), null);
+});
+test('BUG-03: unpaired account: the Hook still hands over to Kiro (approver inactive), the old phone cannot decide', async () => {
+  const e = env();
+  const a = await paired(e);
+  await g2see(e, a);
+  await e.d.disconnect({ token: a.g2 });
+  e.clock.t += 11000;
+  const r = await register(e, a);
+  assert.equal(r.g2_active, false);
+  assert.equal((await e.d.poll({ token: a.pc, id: r.id, body: { fp: r.fp } })).body.approver_active, false);
+  await rejects(e.d.decide({ token: a.g2, id: r.id, body: { fp: r.fp.slice(0, 8), decision: 'allow' } }), 401);
+  await e.d.withdraw({ token: a.pc, id: r.id, body: { fp: r.fp } });
+});
+test('BUG-03: DynamoDB reads per status call (1 phone, 1 binding) and per notify call', async () => {
+  const e = env();
+  const a = await paired(e);
+  await e.d.widget({ body: { key: a.wk }, recipient: 'rcptPHONE001' });
+  const count = { get: 0, query: 0, put: 0, update: 0, del: 0, transact: 0 };
+  for (const k of Object.keys(count)) {
+    const orig = e.store[k].bind(e.store);
+    e.store[k] = (...x) => (count[k]++, orig(...x));
+  }
+  await e.d.pcStatus({ token: a.pc });
+  assert.deepEqual(count, { get: 5, query: 3, put: 0, update: 0, del: 0, transact: 0 }); // before the fix: get 3, query 1
+  for (const k of Object.keys(count)) count[k] = 0;
+  await e.d.notify({ body: { receivedIds: [] }, recipient: 'rcptPHONE001' });
+  assert.deepEqual(count, { get: 3, query: 1, put: 0, update: 1, del: 0, transact: 0 }); // before the fix: get 1 (+ telemetry), query 1
+});
+test('TTL: an unpaired account stops working after 24 hours even before the DynamoDB TTL deletes it; paired accounts are unaffected', async () => {
+  const e = env();
+  const s = (await e.d.setup({ ip: '1.1.1.1', body: {} })).body;
+  const a = await paired(e, { ip: '2.2.2.2' });
+  e.clock.t += 24 * 3600 * 1000 + 1000;
+  assert.ok(await e.store.get(`ACC#${s.account_id}`, 'META'), 'still stored');
+  await rejects(e.d.pcStatus({ token: s.pc_token }), 401);
+  await rejects(e.d.pcPairingCode({ token: s.pc_token }), 401);
+  assert.equal((await e.d.pcStatus({ token: a.pc })).body.paired, true, 'paired account keeps working');
+});

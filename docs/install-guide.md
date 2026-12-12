@@ -8,6 +8,7 @@ ACT lets you control Kiro from your glasses. This guide sets it up on a Mac with
 |---|---|
 | Even G2 connected to the Even Realities app 2.5.0 or newer on your phone | The glasses show your Dashboard. Widgets and notifications need app 2.5.0+ |
 | A Mac with Kiro IDE | Kiro opens and you can chat with it |
+| A trusted Kiro workspace | Kiro runs Hooks only in a trusted workspace. Open a project folder (not your home folder) and trust it. If Kiro shows **Restricted Mode**, the folder is not trusted yet. After you trust a folder, quit Kiro completely (**Command+Q**) and start it again: a trust change takes effect only after a restart |
 | Node.js 22 or newer | `node --version` prints `v22` or higher. If not, install the LTS version from <https://nodejs.org> |
 | Internet access on the Mac and the phone | |
 
@@ -71,15 +72,15 @@ A test request appears: `Setup test: press Allow (nothing will run)`. **Allow** 
 
 Setup sends a test notification and waits up to 3 minutes for two things:
 
-1. **Widget:** add the Agent Control Tower Widget to your glasses Dashboard.
+1. **Widget:** add the Agent Control Tower Widget to your glasses Dashboard. In the Even Realities app, open **Dashboard**, turn on **Widgets**, then on the **Widgets** card tap **Add widget** and choose **Agent Control Tower**. The Dashboard has five slots shared by built-in and other Widgets; if all five are in use, remove one first.
 2. **Notifications:** in the Even Realities app, go to **Settings → General → Notifications → Glasses**: turn on **Glasses notifications**, then **Sources → Plugins → Agent Control Tower**, and **Display → Notification pop-ups**.
 3. **See the test notification:** notifications are not shown while Agent Control Tower is open on the glasses. Close it on the glasses (double-tap, then confirm). Your pairing is kept; open the app again whenever you like.
 
-The Even Realities app fetches Widget data and notifications on its own schedule (about once a minute), so they can take a minute or more to appear. Setup finishes this step when the Even Realities app has connected the Widget and checked for notifications; the pop-up itself appears once the app is closed on the glasses. If you skip this step, setup still completes. You can check later with `npx agent-control-tower-g2 doctor`.
+The Even Realities app fetches Widget data and notifications on its own schedule (about once a minute), so they can take a minute or more to appear. Setup finishes this step when the Even Realities app has connected to the Widget data and checked for notifications; the pop-up itself appears once the app is closed on the glasses. `Widget connected` does not mean that the Widget is on the Dashboard: the Even Realities app also connects when notifications are on and the Widget is not placed. Check the Dashboard on the glasses. If you skip this step, setup still completes. You can check later with `npx agent-control-tower-g2 doctor`.
 
 ## 6. First real use
 
-1. Start a **new** Kiro chat session. Kiro loads Hooks when a session starts.
+1. Make sure Kiro has a trusted folder open (no **Restricted Mode**). If you trusted it just now, quit Kiro completely (**Command+Q**) and start it again. Then start a **new** Kiro chat session. Kiro loads Hooks when a session starts, and does not run them in an untrusted workspace.
 2. Open Agent Control Tower on the glasses again (you closed it to see the test notification).
 3. Ask Kiro: `Read ~/agent-control-tower-sandbox/hello.txt`.
 4. The request appears on the glasses and on the app's phone screen. Tap **Allow**, then **Confirm Allow** (on either). Kiro reads the file.

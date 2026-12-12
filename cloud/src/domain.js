@@ -66,10 +66,12 @@ function createDomain({ store, now = Date.now }) {
   }
   async function auth(token, scope) {
     if (T.tokenScope(token) !== scope) throw new ApiError(401, 'unauthorized');
+    const n = now();
     const t = await store.get(`TOK#${T.sha256(token)}`, 'TOK');
-    if (!t || t.scope !== scope || (t.expires && t.expires <= now())) throw new ApiError(401, 'unauthorized');
+    // Past its hard expiry or its storage TTL (DynamoDB deletes expired items only some time later) → unusable now.
+    if (!t || t.scope !== scope || (t.expires && t.expires <= n) || !ttlLive(t, n)) throw new ApiError(401, 'unauthorized');
     // A token is only valid while its account exists (an expired unpaired or deleted account leaves no usable token).
-    if (!(await store.get(acc(t.account), 'META'))) throw new ApiError(401, 'unauthorized');
+    if (!ttlLive(await store.get(acc(t.account), 'META'), n)) throw new ApiError(401, 'unauthorized');
     return t; // { pk, account, scope, device, expires }
   }
   // ttlMs: hard expiry (auth fails after it). cleanupS: only a storage TTL for unpaired accounts (removed on pairing).
@@ -89,10 +91,34 @@ function createDomain({ store, now = Date.now }) {
     return token;
   }
   // Remove a global recipient binding only if it still belongs to this account (a phone may have moved to another one).
-  async function delOwnRecipient(account, rh) {
-    await store.del(`RCPT#${rh}`, 'RCPT', [['account', '=', account]]).catch((e) => {
-      if (!(e instanceof ConditionFailed)) throw e;
-    });
+  async function delOwnRecipient(account, rh, extra = []) {
+    await store.del(`RCPT#${rh}`, 'RCPT', [['account', '=', account], ...extra]).catch(ignoreConflict);
+  }
+  function ignoreConflict(e) {
+    if (!(e instanceof ConditionFailed)) throw e;
+  }
+  // ---- pairing state, derived from live tokens (never from stored flags, never waiting for the DynamoDB TTL) ----
+  // A phone is paired while its phone token exists, belongs to the account and has not reached its hard expiry.
+  const liveTok = (tk, account, n) => !!(tk && tk.account === account && tk.scope === 'g2' && (!tk.expires || tk.expires > n));
+  const ttlLive = (it, n) => !!it && (!it.ttl || it.ttl > sec(n));
+  async function deviceLive(account, device, n = now()) {
+    const d = await store.get(acc(account), `DEV#g2#${device}`);
+    return !!(d && d.token_hash) && liveTok(await store.get(`TOK#${d.token_hash}`, 'TOK'), account, n);
+  }
+  async function liveDevices(account, n = now()) {
+    const out = new Set();
+    for (const d of await store.query(acc(account), 'DEV#g2#')) {
+      if (d.token_hash && liveTok(await store.get(`TOK#${d.token_hash}`, 'TOK'), account, n)) out.add(d.sk.slice('DEV#g2#'.length));
+    }
+    return out;
+  }
+  // A global recipient binding delivers only while it is unexpired and its phone is still paired. Bindings carry the
+  // device of the Widget key that wrote them; bindings written before 0.2.2 carry none and count while the account
+  // still has any paired phone (they gain a device on the phone's next Widget load).
+  async function bindingLive(rc, n = now(), devices = null) {
+    if (!ttlLive(rc, n)) return false;
+    if (rc.device) return devices ? devices.has(rc.device) : deviceLive(rc.account, rc.device, n);
+    return (devices || (await liveDevices(rc.account, n))).size > 0;
   }
   async function accountWriteLimit(account) {
     await counterLimit(`RATE#acct#${T.sha256(`rate:${account}`)}#${Math.floor(now() / 60000)}`, C.PC_WRITES_PER_MIN, 120); // hashed: no account id left after deletion
@@ -203,13 +229,26 @@ function createDomain({ store, now = Date.now }) {
     const m = await meta(t.account);
     const reqs = await store.query(acc(t.account), 'REQ#');
     const n = now();
+    // Derived from live tokens and bindings (META.paired / META.widget_bound are history only: Disconnect leaves them).
+    const devices = await liveDevices(t.account, n);
+    let widgetBound = false;
+    if (devices.size) {
+      for (const r of await store.query(acc(t.account), 'RCPT#')) {
+        if (!ttlLive(r, n)) continue;
+        const g = await store.get(`RCPT#${r.sk.slice(5)}`, 'RCPT');
+        if (g && g.account === t.account && (await bindingLive(g, n, devices))) {
+          widgetBound = true;
+          break;
+        }
+      }
+    }
     return {
       status: 200,
       body: {
-        paired: !!m.paired,
+        paired: devices.size > 0,
         g2_last_seen_ms_ago: m.g2_seen ? n - m.g2_seen : null,
         g2_active: !!(m.g2_seen && n - m.g2_seen < C.G2_ACTIVE_MS),
-        widget_bound: !!m.widget_bound,
+        widget_bound: widgetBound,
         notify_seen_ms_ago: m.notify_seen ? n - m.notify_seen : null,
         pending_count: reqs.filter((r) => liveReq(r, n)).length,
         label: m.label,
@@ -484,6 +523,17 @@ function createDomain({ store, now = Date.now }) {
       }
     }
     await store.del(acc(t.account), `G2#${t.device}`);
+    // Recipient bindings of this phone (BUG-04). Widget writes are conditional on the Widget key deleted above, so no
+    // binding for this device can be written after this point. Pre-0.2.2 bindings without a device are removed when
+    // no paired phone is left; a binding re-written meanwhile by another device (re-pairing) is kept by the conditions.
+    const remaining = await liveDevices(t.account);
+    for (const r of await store.query(acc(t.account), 'RCPT#')) {
+      const legacy = r.device === undefined;
+      if (r.device !== t.device && !(legacy && remaining.size === 0)) continue;
+      const dev = legacy ? ['device', 'not_exists'] : ['device', '=', t.device];
+      await delOwnRecipient(t.account, r.sk.slice(5), [dev]);
+      await store.del(r.pk, r.sk, [dev]).catch(ignoreConflict);
+    }
     return { status: 200, body: { ok: true } };
   }
 
@@ -491,10 +541,11 @@ function createDomain({ store, now = Date.now }) {
   function clip(s, n = 120) {
     return Buffer.byteLength(s) <= n ? s : s.slice(0, n - 1) + '…';
   }
+  const notConnected = () => ({ status: 200, body: { summary: 'Not connected', detail: 'Open Agent Control Tower settings and connect your PC.' } });
   async function widget({ body, query, recipient }) {
     const key = (query && query.key) || (isObj(body) ? body.key : null); // GET (manifest) or POST
     const t = await auth(key, 'wk').catch(() => null);
-    if (!t) return { status: 200, body: { summary: 'Not connected', detail: 'Open Agent Control Tower settings and connect your PC.' } };
+    if (!t) return notConnected();
     const n = now();
     if (typeof recipient === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(recipient)) {
       const rh = T.sha256(recipient);
@@ -508,8 +559,19 @@ function createDomain({ store, now = Date.now }) {
         }
       }
       // A recipient ID already bound to another account is re-bound only by that phone's own widget key (this call).
-      await store.put({ pk: `RCPT#${rh}`, sk: 'RCPT', account: t.account, ttl: sec(n) + C.RECIPIENT_TTL_S });
-      await store.put({ pk: acc(t.account), sk: `RCPT#${rh}`, created: mine ? mine.created : n, ttl: sec(n) + C.RECIPIENT_TTL_S });
+      // Written only while this Widget key still exists: a Disconnect that revoked it meanwhile cannot be undone by a
+      // Widget load that was already in flight (BUG-04). The binding records the key's device for Disconnect.
+      const ttl = sec(n) + C.RECIPIENT_TTL_S;
+      try {
+        await store.transact([
+          { type: 'check', pk: t.pk, sk: 'TOK', conds: [['pk', 'exists']] },
+          { type: 'put', item: { pk: `RCPT#${rh}`, sk: 'RCPT', account: t.account, device: t.device, ttl } },
+          { type: 'put', item: { pk: acc(t.account), sk: `RCPT#${rh}`, device: t.device, created: mine ? mine.created : n, ttl } },
+        ]);
+      } catch (e) {
+        if (e instanceof ConditionFailed) return notConnected();
+        throw e;
+      }
       const m = await meta(t.account);
       if (!m.widget_bound) await store.update(acc(t.account), 'META', { set: { widget_bound: true } });
       await telemetry(t.account, 'widget_at');
@@ -526,7 +588,8 @@ function createDomain({ store, now = Date.now }) {
   async function notify({ body, recipient }) {
     if (typeof recipient !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(recipient)) return { status: 200, body: { notification: null } };
     const rc = await store.get(`RCPT#${T.sha256(recipient)}`, 'RCPT');
-    if (!rc) return { status: 200, body: { notification: null } };
+    // Nothing for an expired binding (before the DynamoDB TTL deletes it) or one whose phone was disconnected.
+    if (!rc || !(await bindingLive(rc))) return { status: 200, body: { notification: null } };
     const ids = isObj(body) && Array.isArray(body.receivedIds) ? body.receivedIds.filter((x) => typeof x === 'string').slice(0, 64) : [];
     const q = await store.query(acc(rc.account), 'NTF#');
     for (const it of q) if (ids.includes(it.id)) await store.del(it.pk, it.sk); // idempotent acknowledgment

@@ -558,7 +558,9 @@ async function main() {
 
   // ---------- A8 throttling and per-account limits ----------
   await check('A8', 'per-account write limit: 120 PC writes per minute, then 429', async () => {
-    // Fresh minute window for Y would be ideal; count from the first 429 instead.
+    // The limit counts per clock minute: start at the beginning of a minute so 140 writes cannot straddle two windows.
+    const intoMinute = Date.now() % 60000;
+    if (intoMinute > 2000) await sleep(60000 - intoMinute + 500);
     let first429 = null;
     let sent = 0;
     for (let i = 0; i < 140 && first429 === null; i++) {
@@ -569,6 +571,44 @@ async function main() {
     }
     expect(first429 && first429.body && first429.body.error, `no 429 within ${sent} writes`);
     return `429 (${first429.body.error}) after ${first429.at - 1} accepted writes in this minute`;
+  });
+
+  // ---------- A15 Disconnect and re-pairing (BUG-03 / BUG-04) ----------
+  await check('A15', 'Disconnect: status follows the live phones; the phone’s binding stops notifications; the other phone is unaffected; pair re-connects the same account', async () => {
+    const status = async () => (await call('GET', '/v1/pc/status', { token: X.pc })).body;
+    const newPhone = async () => {
+      const c = await call('POST', '/v1/pc/pairing-code', { token: X.pc, body: {} });
+      expect(c.status === 201, `pairing-code ${c.status}`);
+      secrets.add(c.body.pairing_code).add(c.body.pairing_code.replace('-', ''));
+      const p = await call('POST', '/v1/pair', { body: { code: c.body.pairing_code } });
+      expect(p.status === 200 && p.body.label === X.label, `pair ${p.status}`);
+      secrets.add(p.body.g2_token).add(p.body.widget_key);
+      return { g2: p.body.g2_token, wk: p.body.widget_key };
+    };
+    const rid = `it${hex(8)}`;
+    secrets.add(rid);
+    const hdr = { 'x-evenhub-recipient-id': rid };
+    const out = [];
+    const p2 = await newPhone();
+    await call('GET', '/v1/widget', { query: `?key=${encodeURIComponent(p2.wk)}`, headers: hdr });
+    let s = await status();
+    expect(s.paired === true && s.widget_bound === true, `before: ${JSON.stringify([s.paired, s.widget_bound])}`);
+    expect((await call('POST', '/v1/g2/disconnect', { token: p2.g2, body: {} })).status === 200, 'disconnect phone 2');
+    await call('POST', '/v1/pc/test-notification', { token: X.pc, body: {} });
+    const n = await call('POST', '/v1/notify', { body: { receivedIds: [] }, headers: hdr });
+    const w = await call('GET', '/v1/widget', { query: `?key=${encodeURIComponent(p2.wk)}`, headers: hdr });
+    s = await status();
+    expect(n.body.notification === null && w.body.summary === 'Not connected' && s.paired === true && (await g2state(X)).status === 200, `after phone 2: ${n.body.notification} ${w.body.summary} ${s.paired}`);
+    out.push('phone 2 off: no notification, widget "Not connected", phone 1 still paired');
+    expect((await call('POST', '/v1/g2/disconnect', { token: X.g2, body: {} })).status === 200, 'disconnect phone 1');
+    s = await status();
+    expect(s.paired === false && s.widget_bound === false, `after last: ${JSON.stringify([s.paired, s.widget_bound])}`);
+    out.push('last phone off: paired false, widget_bound false');
+    await newPhone();
+    s = await status();
+    expect(s.paired === true && s.label === X.label, `re-paired: ${s.paired} ${s.label}`);
+    out.push('pair: same account paired again');
+    return out.join('; ');
   });
 
   // ---------- A5 revocation and deletion (also the cleanup) ----------
