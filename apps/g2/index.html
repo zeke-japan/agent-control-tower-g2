@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Control Tower</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 16px auto; padding: 0 12px; color: #222; }
+  h1 { font-size: 18px; margin-bottom: 4px; }
+  pre { background: #f4f4f4; padding: 8px; white-space: pre-wrap; word-break: break-all; }
+  #status { font-weight: bold; margin-top: 0; }
+  nav button { font-size: 15px; padding: 6px 12px; margin: 2px; }
+  [hidden] { display: none !important; }
+  .box { border: 1px solid #ccc; border-radius: 6px; padding: 8px 12px; margin: 12px 0; }
+  #code { font: 20px monospace; padding: 6px; width: 10em; text-transform: uppercase; }
+  #connect, #disconnect { font-size: 16px; padding: 6px 14px; }
+  #pair-msg[data-kind="error"] { color: #b00020; }
+  #approval-text { font: 15px/1.45 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; margin: 0 0 8px; }
+  #approval-buttons button { display: block; width: 100%; font-size: 18px; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #888; background: #fff; }
+  #approval-buttons button[data-action="allow"], #approval-buttons button[data-action="confirm"] { background: #0b5; color: #fff; border-color: #094; }
+  #approval-buttons button:disabled { opacity: 0.45; }
+  #approval-hint { color: #555; font-size: 13px; margin: 4px 0 0; }
+  details { margin-top: 16px; color: #555; }
+</style>
+</head>
+<body>
+<h1>Agent Control Tower</h1>
+<p id="status" role="status">Starting...</p>
+<section id="approval" class="box" hidden aria-live="polite">
+  <p id="approval-text"></p>
+  <div id="approval-buttons"></div>
+  <p id="approval-hint"></p>
+</section>
+<section id="cloud-ui" class="box" hidden>
+  <div id="pair-box">
+    <p>Not connected. On your PC run <code>npx agent-control-tower-g2 setup</code>, then enter the 8-character code here.</p>
+    <p><input id="code" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="K7Q4-9MZD" aria-label="Pairing code"> <button id="connect" type="button">Connect</button></p>
+  </div>
+  <p id="pair-msg" role="alert"></p>
+  <div id="connected-box" hidden>
+    <p id="connected-msg"></p>
+    <p><button id="disconnect" type="button">Disconnect</button></p>
+  </div>
+  <p id="demo-note" hidden>Demo is running. Nothing is sent.</p>
+</section>
+<p id="feedback" hidden>Feedback and bug reports: <span id="feedback-url"></span></p>
+<details id="diag">
+  <summary>Diagnostics (for support)</summary>
+  <p>Glasses display:</p>
+  <pre id="preview"></pre>
+  <nav id="sim" hidden>
+    <button data-in="select:0:first">Select item 1</button>
+    <button data-in="select:1:second">Select item 2</button>
+    <button data-in="select:2:third">Select item 3</button>
+    <button data-in="double">Double-tap</button>
+  </nav>
+  <p>Input log (latest 20, no credentials):</p>
+  <pre id="log"></pre>
+</details>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+# Publishes packages/cli (npm package agent-control-tower-g2) with provenance.
+# Trigger: push a tag cli-vX.Y.Z that matches packages/cli/package.json "version".
+# Auth: npm trusted publishing (OIDC). The very first release uses a short-lived granular token in the
+# NPM_BOOTSTRAP_TOKEN secret because a trusted publisher can only be configured for a package that exists.
+# Delete that secret and revoke the token right after the first release, then allow only trusted publishing on npmjs.com.
+name: Publish npm package
+on:
+  push:
+    tags: ['cli-v*']
+permissions:
+  contents: read
+  id-token: write # OIDC for npm trusted publishing and provenance
+jobs:
+  publish:
+    runs-on: ubuntu-latest # trusted publishing needs a GitHub-hosted runner
+    environment: npm # protect with a required reviewer in the repository settings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (re-check before the first release)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0 (re-check before the first release)
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: npm version (trusted publishing needs 11.5.1+)
+        run: |
+          npm --version
+          node -e "const [a,b,c]=process.argv[1].split('.').map(Number);if(a<11||(a===11&&(b<5||(b===5&&c<1))))process.exit(1)" "$(npm --version)"
+      - name: Tag matches package version
+        run: test "cli-v$(node -p "require('./packages/cli/package.json').version")" = "$GITHUB_REF_NAME"
+      - name: Tests (policy, relay domain and IAM checks, CLI and Hook)
+        run: |
+          node --test tools/policy/test/*.test.js
+          (cd cloud && npm test)
+          (cd packages/cli && npm test)
+      - name: Package contents
+        working-directory: packages/cli
+        run: npm pack --dry-run
+      - name: Publish
+        working-directory: packages/cli
+        run: npm publish --access public --provenance
+        env:
+          # Empty after the first release: the npm CLI then authenticates with OIDC.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kiro Control Tower</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 720px; margin: 24px auto; padding: 0 12px; color: #222; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; }
+  .count { font-size: 28px; font-weight: bold; }
+  .card { border: 1px solid #bbb; border-radius: 6px; padding: 10px 12px; margin: 10px 0; }
+  .card div { margin: 2px 0; } .k { color: #666; display: inline-block; min-width: 6em; }
+  button { font-size: 15px; padding: 6px 18px; margin-right: 8px; cursor: pointer; }
+  button.allow { background: #1a7f37; color: #fff; border: 0; border-radius: 4px; }
+  button.deny { background: #b42318; color: #fff; border: 0; border-radius: 4px; }
+  button:disabled { opacity: .5; cursor: default; }
+  #msg { min-height: 1.5em; font-weight: bold; } .err { color: #b42318; } ul { padding-left: 18px; }
+</style>
+</head>
+<body>
+<h1>Kiro Control Tower</h1>
+<div>未処理の承認要求: <span class="count" id="count">-</span> 件</div>
+<p id="msg" role="status"></p>
+<div id="pending"></div>
+<h2>処理結果</h2>
+<ul id="recent"></ul>
+<section id="g2" hidden>
+<h2>G2 (Phase 3, experimental)</h2>
+<div>Sessions: <span id="g2-sessions">-</span> / pending pairing codes: <span id="g2-codes">-</span></div>
+<p><button id="g2-pair">Issue pairing URL</button><button id="g2-revoke">Revoke G2 sessions</button></p>
+<p id="g2-msg" role="status"></p>
+<pre id="g2-url" style="white-space:pre-wrap;word-break:break-all"></pre>
+</section>
+<script src="/app.js"></script>
+</body>
+</html>

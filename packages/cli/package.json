@@ -1,0 +1,46 @@
+{
+  "name": "agent-control-tower-g2",
+  "version": "0.2.1",
+  "description": "Control Kiro from your glasses: one-command setup and Kiro Hook for the Agent Control Tower (ACT) Even Hub app.",
+  "keywords": [
+    "kiro",
+    "even-realities",
+    "even-g2",
+    "even-hub",
+    "smart-glasses",
+    "approval",
+    "hooks",
+    "ai-agent"
+  ],
+  "homepage": "https://github.com/zeke-japan/agent-control-tower-g2#readme",
+  "bugs": {
+    "url": "https://github.com/zeke-japan/agent-control-tower-g2/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zeke-japan/agent-control-tower-g2.git",
+    "directory": "packages/cli"
+  },
+  "author": "Takahiro Fujita",
+  "license": "MIT",
+  "bin": {
+    "agent-control-tower": "bin/cli.js"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "bin/",
+    "lib/"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "vendor": "node scripts/vendor.js",
+    "test": "node scripts/vendor.js && node --test test/*.test.js"
+  }
+}

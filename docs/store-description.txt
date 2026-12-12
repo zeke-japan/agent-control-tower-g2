@@ -1,0 +1,24 @@
+Agent Control Tower (ACT) is for people who build with Kiro, the AI coding agent. Start Kiro on a task, step away, and ACT tells you when Kiro needs you.
+
+What you can do today:
+
+- Approve file reads from your glasses. When Kiro asks to read a file you allowed, the request appears with its path: choose Allow, Deny or Use PC. Allow always needs a second step, Confirm Allow.
+- Answer on your phone: the same request and buttons are on the app's phone screen, for example while your glasses charge.
+- Know when an approval waits on your PC: shell commands, writes and other tools are decided only there.
+- Know when Kiro finished a turn, with a glasses notification.
+- See waiting approvals and the last finished turn on a Dashboard Widget.
+- Try every screen with sample data in Demo mode (sends nothing).
+
+Set up with one command on your Mac: type yes, enter a code on your phone, then tap Allow and Confirm Allow for a test request:
+npx agent-control-tower-g2 setup
+No sign-up: an anonymous account is created for you (no email or password). Pair once; nothing to start each day.
+
+Safety first:
+- Only reads can be approved remotely: one harmless sample file out of the box, plus folders you list. Shell commands and writes are never approved from the glasses or phone.
+- If the app is closed, the network fails or a request expires, Kiro shows its normal prompt on your PC. ACT never approves by itself.
+- Your Kiro permission settings stay as they are. ACT never sends file contents, the full tool input or your working directory, only a short display text (file path or command, screened for secrets).
+- npx agent-control-tower-g2 uninstall removes what setup installed and deletes your cloud account (files you created, like your folder list, are kept).
+
+Requirements: Kiro IDE on macOS, Node.js 22+, Even Realities app 2.5.0+. Kiro CLI, other agents, Windows and Linux are not supported yet.
+
+ACT is free and open source (MIT): github.com/zeke-japan/agent-control-tower-g2

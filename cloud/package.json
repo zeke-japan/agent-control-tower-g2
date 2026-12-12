@@ -1,0 +1,14 @@
+{
+  "name": "agent-control-tower-cloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent Control Tower fixed relay (API Gateway HTTP API + Lambda + DynamoDB). No runtime dependencies: the AWS SDK v3 comes with the Lambda Node.js runtime.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "vendor": "node scripts/vendor.js",
+    "test": "node scripts/vendor.js && node --test test/*.test.js",
+    "local": "node local-server.js"
+  }
+}

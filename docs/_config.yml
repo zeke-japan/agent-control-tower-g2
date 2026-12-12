@@ -1,0 +1,8 @@
+# GitHub Pages (source: main branch, /docs folder). Published pages: index, install guide, troubleshooting, privacy policy.
+title: Agent Control Tower (ACT)
+description: Control Kiro from your glasses.
+exclude:
+  - store-listing.md
+  - store-description.txt
+  - analytics.md
+  - assets/README.md

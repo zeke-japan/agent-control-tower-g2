@@ -1,0 +1,116 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Agent Control Tower fixed relay. HTTP API + one Lambda (Node.js 22, arm64) + one DynamoDB table (on-demand, TTL).
+  Deploy only after explicit approval. See cloud/README.md and cloud/DEPLOY.md.
+  Creates no IAM resources: the Lambda execution role is created beforehand by an administrator (cloud/iam/).
+  Deploy with CAPABILITY_AUTO_EXPAND only (no CAPABILITY_IAM). Resource names are fixed so IAM policies name exact ARNs.
+
+Parameters:
+  RelayRoleArn:
+    Type: String
+    AllowedPattern: '^arn:aws:iam::[0-9]{12}:role/agent-control-tower-relay-lambda$'
+    Description: ARN of the pre-created Lambda execution role agent-control-tower-relay-lambda (see cloud/iam/).
+  BudgetEmail:
+    Type: String
+    Default: ''
+    Description: Optional. Email for budget alerts at USD 10, 50 and 100 of actual monthly cost (alerts only, not a spending cap).
+
+Conditions:
+  HasBudget: !Not [!Equals [!Ref BudgetEmail, '']]
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      TableName: agent-control-tower-relay
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+
+  ApiLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: agent-control-tower-relay-api-access
+      RetentionInDays: 14
+
+  FunctionLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: agent-control-tower-relay-function
+      RetentionInDays: 14
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Name: agent-control-tower
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowMethods: [GET, POST, DELETE, OPTIONS]
+        AllowHeaders: [Authorization, Content-Type, X-EvenHub-Recipient-Id, X-EvenHub-Plugin-Version]
+        MaxAge: 600
+      # Stage-wide throttle (all routes, all callers). Not a spending cap; see also per-IP / per-account limits in code.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      # Stricter limits for the two anonymous routes. These route keys exist because they are declared as events below.
+      RouteSettings:
+        'POST /v1/setup': { ThrottlingBurstLimit: 5, ThrottlingRateLimit: 1 }
+        'POST /v1/pair': { ThrottlingBurstLimit: 5, ThrottlingRateLimit: 2 }
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiLogs.Arn
+        # Route key, status and latency only. No query strings (the Widget key travels in one), headers, IPs or bodies.
+        Format: '{"requestId":"$context.requestId","route":"$context.routeKey","status":"$context.status","latency":"$context.responseLatency"}'
+
+  RelayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: agent-control-tower-relay
+      CodeUri: src/  # runtime code only (no tests, docs, IAM files or scripts)
+      Handler: handler.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 256
+      Timeout: 10
+      LoggingConfig:
+        LogGroup: !Ref FunctionLogs
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+      Role: !Ref RelayRoleArn  # pre-created; its permissions are cloud/iam/policies.js lambdaRolePolicy
+      Events:
+        Setup: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /v1/setup, Method: POST } }
+        Pair: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: /v1/pair, Method: POST } }
+        All: { Type: HttpApi, Properties: { ApiId: !Ref Api, Path: '/{proxy+}', Method: ANY } }
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Condition: HasBudget
+    Properties:
+      Budget:
+        BudgetName: agent-control-tower-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: 100, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 10, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: ABSOLUTE_VALUE }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+Outputs:
+  ApiUrl:
+    Description: Fixed origin for app.json network.whitelist, the Widget manifest and the CLI default API.
+    Value: !Sub https://${Api}.execute-api.${AWS::Region}.amazonaws.com
+  TableName:
+    Value: !Ref Table

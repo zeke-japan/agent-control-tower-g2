@@ -1,0 +1,13 @@
+logs/
+state/
+node_modules/
+.DS_Store
+apps/g2/node_modules/
+apps/g2/dist/
+cloud/.aws-sam/
+cloud/packaged*.yaml
+*.ehpk
+cloud/iam/out/
+evidence/
+build/
+.public-forbidden

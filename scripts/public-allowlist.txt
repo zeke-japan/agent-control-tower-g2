@@ -1,0 +1,25 @@
+# Files published in the public repository (zeke-japan/agent-control-tower-g2).
+# One entry per line: a path ending in "/" includes every tracked file under it; otherwise an exact path.
+# Only tracked files of the current commit are considered. Everything else is excluded, including:
+#   .kiro/ (development Hooks), docs/development-notes.ja.md, docs/handoff-*.md, docs/release-checklist.md,
+#   docs/verification-plan.md (internal test records), evidence/, build/, cloud/iam/out/ (never tracked).
+README.md
+LICENSE
+SECURITY.md
+.gitignore
+.github/
+apps/g2/
+packages/cli/
+cloud/
+tools/
+scripts/make-public-snapshot.mjs
+scripts/public-allowlist.txt
+docs/index.md
+docs/_config.yml
+docs/install-guide.md
+docs/troubleshooting.md
+docs/privacy-policy.md
+docs/store-listing.md
+docs/store-description.txt
+docs/analytics.md
+docs/assets/

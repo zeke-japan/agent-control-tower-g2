@@ -1,0 +1,21 @@
+{
+  "name": "kiro-control-tower-g2",
+  "version": "0.2.1",
+  "private": true,
+  "type": "module",
+  "description": "Phase 3 (technical validation): Even G2 / R1 approval client for Kiro Control Tower",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
+  "scripts": {
+    "build": "node scripts/manifest.mjs && vite build",
+    "build:cloud": "node scripts/manifest.mjs --require-origin && vite build",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16"
+  },
+  "devDependencies": {
+    "vite": "8.3.1"
+  }
+}
